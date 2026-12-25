@@ -31,7 +31,15 @@ class MockUpstreamHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         if self.path == "/v1/models":
             body = json.dumps(
-                {"object": "list", "data": [{"id": "upstream-llama3", "object": "model", "owned_by": "vllm"}]}
+                {
+                    "object": "list",
+                    "data": [
+                        {"id": "upstream-llama3", "object": "model", "owned_by": "vllm", "pricing": {"prompt": "0.001", "completion": "0.002"}},
+                        {"id": "openrouter/free", "object": "model", "owned_by": "openrouter", "pricing": {"prompt": "0", "completion": "0"}},
+                        {"id": "demo/model:free", "object": "model", "owned_by": "openrouter", "architecture": {"output_modalities": ["text"]}},
+                        {"id": "google/lyria-4", "object": "model", "owned_by": "google", "pricing": {"prompt": "0", "completion": "0"}},
+                    ],
+                }
             ).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -50,6 +58,15 @@ class MockUpstreamHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         payload = json.loads(self.rfile.read(length).decode("utf-8"))
         MockUpstreamHandler.last_payload = payload
+
+        if payload.get("model") == "rate-limited:free":
+            err = json.dumps({"error": {"message": "temporarily rate-limited upstream", "code": 429}}).encode("utf-8")
+            self.send_response(429)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(err)))
+            self.end_headers()
+            self.wfile.write(err)
+            return
 
         if payload.get("stream"):
             self.send_response(200)
@@ -166,6 +183,13 @@ def run_proxy_tests() -> None:
         model_ids = [m["id"] for m in json.loads(raw)["data"]]
         assert code == 200 and "default" in model_ids and "upstream-llama3" in model_ids
 
+        # Free-only filtering hides paid & lyria audio models
+        code, raw, _ = _req(f"{base}/v1/models?free_only=true", token="secret-test-key")
+        free_ids = [m["id"] for m in json.loads(raw)["data"]]
+        assert code == 200
+        assert "openrouter/free" in free_ids and "demo/model:free" in free_ids
+        assert "upstream-llama3" not in free_ids and "google/lyria-4" not in free_ids
+
         # Non-streaming proxy + alias resolution + system prompt injection
         code, raw, _ = _req(
             f"{base}/v1/chat/completions",
@@ -189,12 +213,21 @@ def run_proxy_tests() -> None:
         assert "data: [DONE]" in sse_raw
         assert "하세요" in sse_raw
 
+        # Streaming upstream HTTP 429 propagates cleanly instead of fake 200
+        code, err_raw, _ = _req(
+            f"{base}/v1/chat/completions",
+            "POST",
+            {"model": "rate-limited:free", "stream": True, "messages": [{"role": "user", "content": "안녕"}]},
+            token="secret-test-key",
+        )
+        assert code == 429 and "rate-limited" in err_raw
+
         # Usage stats
         code, raw, _ = _req(f"{base}/v1/usage", token="secret-test-key")
         assert code == 200
         usage = json.loads(raw)
-        assert usage["requests"]["chat_completions"] == 2
-        assert usage["requests"]["streaming"] == 1
+        assert usage["requests"]["chat_completions"] == 3
+        assert usage["requests"]["streaming"] == 2
     finally:
         server.should_exit = True
         thread.join(timeout=3)

@@ -20,6 +20,8 @@ services:
         value: '{"default":"openrouter/free","fast":"openrouter/free","smart":"openrouter/free"}'
       - key: GATEWAY_API_KEY
         value: ""
+      - key: FREE_ONLY_MODELS
+        value: "true"
       - key: MOCK_MODE
         value: "false"
       - key: MAX_REQUESTS_PER_MIN

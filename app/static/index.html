@@ -536,6 +536,10 @@ python3 test_gateway.py`
       const decoder = new TextDecoder();
       let buffer = "";
       let chunkCount = 0;
+      let answerText = "";
+      let reasoningText = "";
+      let routedModel = "";
+      let streamError = "";
       const logLines = [];
 
       while (true) {
@@ -552,21 +556,62 @@ python3 test_gateway.py`
           if (dataStr === "[DONE]") continue;
           try {
             const parsed = JSON.parse(dataStr);
-            const delta = parsed?.choices?.[0]?.delta?.content || "";
+            if (parsed?.error) {
+              streamError = parsed.error?.message || JSON.stringify(parsed.error);
+              continue;
+            }
+            if (parsed?.model && !routedModel) {
+              routedModel = parsed.model;
+              $("statModel").textContent = routedModel;
+            }
+            const deltaObj = parsed?.choices?.[0]?.delta || {};
+            const delta = deltaObj.content || "";
+            const rDelta = deltaObj.reasoning || deltaObj.reasoning_content || "";
             if (delta) {
-              state.messages[assistantIdx].content += delta;
+              answerText += delta;
+              state.messages[assistantIdx].content = answerText;
               chunkCount += 1;
               $("statChunks").textContent = String(chunkCount);
               renderMessages(assistantIdx);
+            } else if (rDelta) {
+              reasoningText += rDelta;
+              chunkCount += 1;
+              $("statChunks").textContent = String(chunkCount);
+              if (!answerText) {
+                state.messages[assistantIdx].content = `생각 중... (추론 ${reasoningText.length}자)`;
+                renderMessages(assistantIdx);
+              }
             }
           } catch (_) {
             // ignore partial/non-JSON comment lines
           }
         }
       }
+      if (streamError) {
+        state.messages[assistantIdx].content = answerText
+          ? `${answerText}\n\n[오류] ${streamError}`
+          : `오류가 발생했습니다: ${streamError}`;
+      } else if (!answerText) {
+        state.messages[assistantIdx].content = reasoningText
+          ? `최종 답변 대신 추론 내용만 반환되었습니다. 다시 시도하거나 모델 설정을 확인해 주세요.\n\n(추론: ${reasoningText.slice(0, 300)})`
+          : "응답이 비어 있었습니다. 잠시 후 다시 보내거나 default (openrouter/free) 모델로 시도해 주세요.";
+      }
       $("statLatency").textContent = `${Math.round(performance.now() - t0)} ms`;
       $("resLogBlock").textContent = logLines.join("\n") || "(SSE 응답 완료)";
-      updateConnBadge("ok", "원격 서버 연결됨");
+      updateConnBadge(streamError ? "err" : "ok", streamError ? "응답 오류" : "원격 서버 연결됨");
+    }
+
+    function formatErrorHint(msg) {
+      if (msg.includes("HTTP 429")) {
+        return "이 무료 모델의 일시적 호출 한도가 찼습니다. 모델 드롭다운에서 default (openrouter/free)를 선택해 다시 시도해 주세요.";
+      }
+      if (msg.includes("HTTP 402")) {
+        return "유료 모델을 선택했거나 크레딧이 부족합니다. [연결 테스트] 후 무료(:free / openrouter/free) 모델을 선택해 주세요.";
+      }
+      if (msg.includes("HTTP 401")) {
+        return "서버 인증이 켜져 있습니다. [서버 설정]의 Bearer API Key를 확인해 주세요.";
+      }
+      return "[서버 설정]의 URL과 CORS·API 키·모델을 확인하거나 잠시 후 다시 시도해 주세요.";
     }
 
     async function sendMessage(text) {
@@ -580,19 +625,20 @@ python3 test_gateway.py`
       state.lastRequest = payload;
       updateApiInspector();
 
-      state.messages.push({ role: "assistant", content: "" });
+      state.messages.push({ role: "assistant", content: "응답 대기 중..." });
       const assistantIdx = state.messages.length - 1;
       renderMessages(assistantIdx);
 
       try {
         if ($("previewToggle").checked) {
+          state.messages[assistantIdx].content = "";
           updateConnBadge("preview", "프리뷰 모드");
           await streamPreview(generatePreviewAnswer(trimmed, getModel()), assistantIdx);
         } else {
           await streamRemote(payload, assistantIdx);
         }
       } catch (err) {
-        state.messages[assistantIdx].content = `연결 오류가 발생했습니다: ${err.message}\n\n[서버 설정]의 URL과 CORS·API 키를 확인하거나 프리뷰 모드를 켜서 테스트할 수 있습니다.`;
+        state.messages[assistantIdx].content = `연결 오류가 발생했습니다: ${err.message}\n\n${formatErrorHint(err.message)}`;
         updateConnBadge("err", "연결 실패");
         $("resLogBlock").textContent = String(err);
       } finally {
@@ -609,23 +655,26 @@ python3 test_gateway.py`
       if (key) headers["Authorization"] = `Bearer ${key}`;
       $("connMessage").textContent = "연결 확인 중...";
       try {
-        const res = await fetch(`${base}/v1/models`, { headers });
+        const res = await fetch(`${base}/v1/models?free_only=true`, { headers });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         const models = Array.isArray(data?.data) ? data.data : [];
         if (models.length > 0) {
           const sel = $("modelSelect");
+          const prev = sel.value;
           sel.innerHTML = "";
           models.forEach((m) => {
             const opt = document.createElement("option");
             opt.value = m.id;
-            opt.textContent = m.target_model ? `${m.id} (${m.target_model})` : m.id;
+            const label = m.target_model ? `${m.id} (${m.target_model})` : `${m.id}${m.is_free ? " [무료]" : ""}`;
+            opt.textContent = label;
             sel.appendChild(opt);
           });
+          if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
         }
         $("previewToggle").checked = false;
         updateConnBadge("ok", "원격 서버 연결됨");
-        $("connMessage").textContent = `연결 성공! 모델 ${models.length}개를 불러왔습니다.`;
+        $("connMessage").textContent = `연결 성공! 무료 채팅 모델 ${models.length}개를 불러왔습니다. (유료 모델은 OpenRouter 크레딧 필요)`;
         updateApiInspector();
       } catch (err) {
         updateConnBadge("err", "연결 실패");

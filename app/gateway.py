@@ -222,20 +222,45 @@ def _call_upstream_sync(settings: Settings, payload: dict[str, Any]) -> tuple[in
         return err.code, err.read()
 
 
-async def _proxy_sse_stream(
-    settings: Settings,
-    payload: dict[str, Any],
+def _is_free_chat_model(model: dict[str, Any]) -> bool:
+    mid = str(model.get("id", "")).lower()
+    if not mid:
+        return False
+    arch = model.get("architecture") or {}
+    out_mods = arch.get("output_modalities")
+    if isinstance(out_mods, list) and out_mods and "text" not in out_mods:
+        return False
+    if "lyria" in mid:
+        return False
+    if mid == "openrouter/free" or mid.endswith(":free"):
+        return True
+    pricing = model.get("pricing") or {}
+    if pricing and str(pricing.get("prompt")) == "0" and str(pricing.get("completion")) == "0":
+        return True
+    return False
+
+
+def _open_upstream_stream_sync(settings: Settings, payload: dict[str, Any]):
+    url = f"{settings.upstream_base_url}/chat/completions"
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(url, data=body, headers=_upstream_headers(settings), method="POST")
+    try:
+        resp = urllib.request.urlopen(req, timeout=settings.request_timeout_sec)
+        return resp, None, None
+    except urllib.error.HTTPError as err:
+        return None, err.code, err.read()
+
+
+async def _proxy_open_sse_stream(
+    resp: Any,
     metrics: GatewayMetrics,
 ) -> AsyncIterator[bytes]:
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[bytes | Exception | None] = asyncio.Queue()
 
     def worker() -> None:
-        url = f"{settings.upstream_base_url}/chat/completions"
-        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        req = urllib.request.Request(url, data=body, headers=_upstream_headers(settings), method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=settings.request_timeout_sec) as resp:
+            with resp:
                 while True:
                     line = resp.readline()
                     if not line:
@@ -352,10 +377,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return metrics.snapshot(cfg)
 
     @app.get("/v1/models", dependencies=[Depends(verify_auth)])
-    async def list_models() -> dict[str, Any]:
+    async def list_models(free_only: bool | None = None) -> dict[str, Any]:
         created = int(metrics.started_at)
         seen: set[str] = set()
         models: list[dict[str, Any]] = []
+        only_free = cfg.free_only_models if free_only is None else free_only
 
         for alias, target in cfg.model_aliases.items():
             seen.add(alias)
@@ -366,6 +392,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "created": created,
                     "owned_by": "cloud-ai-gateway",
                     "target_model": target,
+                    "is_free": target == "openrouter/free" or target.endswith(":free"),
                 }
             )
 
@@ -374,9 +401,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if ok:
                 for m in upstream_models:
                     mid = m.get("id")
-                    if mid and mid not in seen:
-                        seen.add(mid)
-                        models.append(m)
+                    if not mid or mid in seen:
+                        continue
+                    is_free = _is_free_chat_model(m)
+                    if only_free and not is_free:
+                        continue
+                    seen.add(mid)
+                    entry = dict(m)
+                    entry["is_free"] = is_free
+                    models.append(entry)
 
         return {"object": "list", "data": models}
 
@@ -397,8 +430,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
+            try:
+                resp, err_code, err_raw = await asyncio.to_thread(_open_upstream_stream_sync, cfg, payload)
+            except Exception as exc:  # noqa: BLE001
+                metrics.errors += 1
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail={"error": {"message": f"Upstream unreachable: {exc}", "type": "upstream_error"}},
+                ) from exc
+            if err_code is not None:
+                metrics.errors += 1
+                try:
+                    parsed_err = json.loads((err_raw or b"{}").decode("utf-8"))
+                except json.JSONDecodeError:
+                    parsed_err = {"error": {"message": (err_raw or b"").decode("utf-8", errors="replace")}}
+                return JSONResponse(status_code=err_code, content=parsed_err)
             return StreamingResponse(
-                _proxy_sse_stream(cfg, payload, metrics),
+                _proxy_open_sse_stream(resp, metrics),
                 media_type="text/event-stream",
                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
             )

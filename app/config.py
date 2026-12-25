@@ -58,6 +58,7 @@ class Settings:
     )
     max_requests_per_min: int = field(default_factory=lambda: int(os.getenv("MAX_REQUESTS_PER_MIN", "60")))
     request_timeout_sec: float = field(default_factory=lambda: float(os.getenv("REQUEST_TIMEOUT_SEC", "120")))
+    free_only_models: bool = field(default_factory=lambda: _bool_env("FREE_ONLY_MODELS", False))
     mock_mode: bool = field(default_factory=lambda: _bool_env("MOCK_MODE", False))
     mock_chunk_delay_sec: float = field(default_factory=lambda: float(os.getenv("MOCK_CHUNK_DELAY_SEC", "0.025")))
 
