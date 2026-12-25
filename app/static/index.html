@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cloud AI Gateway — 웹 AI 콘솔</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    body { margin: 0; }
+    .msg-pre { white-space: pre-wrap; word-break: break-word; }
+    .cursor-blink::after {
+      content: "▍";
+      display: inline-block;
+      margin-left: 2px;
+      animation: blink 0.9s steps(2, start) infinite;
+      color: var(--primary);
+    }
+    @keyframes blink { to { visibility: hidden; } }
+    pre code { white-space: pre-wrap; word-break: break-word; }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen">
+  <div class="max-w-6xl mx-auto px-3 sm:px-5 py-4 space-y-4">
+    <!-- Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2.5 flex-wrap">
+          <h1 class="text-lg font-semibold tracking-tight text-[var(--foreground)]">Cloud AI Gateway</h1>
+          <span id="connBadge" class="inline-flex items-center gap-1.5 text-xs px-2.5 py-0.5 rounded-full border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)]">
+            <span id="connDot" class="w-2 h-2 rounded-full bg-[var(--warning)]"></span>
+            <span id="connText">프리뷰 모드</span>
+          </span>
+        </div>
+        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">OpenAI 호환 `/v1/chat/completions` 스트리밍 웹 콘솔 · Ollama / vLLM / 원격 서버 지원</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="toggleSettingsBtn" type="button" class="text-xs px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:opacity-90 transition cursor-pointer">
+          서버 설정
+        </button>
+        <button id="clearChatBtn" type="button" class="text-xs px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition cursor-pointer">
+          대화 초기화
+        </button>
+      </div>
+    </header>
+
+    <!-- Collapsible Server Settings -->
+    <section id="settingsPanel" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-xs font-semibold text-[var(--foreground)] uppercase tracking-wide">원격 AI 서버 연결</h2>
+        <div class="flex items-center gap-2 text-xs">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer text-[var(--muted-foreground)]">
+            <input id="previewToggle" type="checkbox" checked class="accent-[var(--primary)]" />
+            <span>프리뷰 모드 (서버 연결 전 즉시 체험)</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <label class="block space-y-1">
+          <span class="text-xs text-[var(--muted-foreground)]">게이트웨이 Base URL</span>
+          <input id="baseUrlInput" type="url" placeholder="https://your-ai-server.example.com"
+            class="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]" />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-xs text-[var(--muted-foreground)]">Bearer API Key (선택)</span>
+          <input id="apiKeyInput" type="password" placeholder="비워두면 인증 없이 호출"
+            class="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]" />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-xs text-[var(--muted-foreground)]">모델</span>
+          <select id="modelSelect"
+            class="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]">
+            <option value="default">default (qwen2.5:7b-instruct)</option>
+            <option value="fast">fast (qwen2.5:3b-instruct)</option>
+            <option value="smart">smart (qwen2.5:14b-instruct)</option>
+          </select>
+        </label>
+        <div class="flex items-end gap-2">
+          <button id="testConnBtn" type="button"
+            class="flex-1 text-xs font-medium px-3 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer">
+            연결 테스트
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+        <label class="block space-y-1 md:col-span-2">
+          <span class="text-xs text-[var(--muted-foreground)]">시스템 프롬프트</span>
+          <input id="systemPromptInput" type="text"
+            value="당신은 클라우드 AI 서버 위에서 동작하는 친절하고 정확한 한국어 AI 어시스턴트입니다."
+            class="w-full text-xs px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]" />
+        </label>
+        <label class="block space-y-1">
+          <div class="flex justify-between text-xs text-[var(--muted-foreground)]">
+            <span>Temperature</span>
+            <span id="tempValue" class="font-mono tabular-nums text-[var(--foreground)]">0.7</span>
+          </div>
+          <input id="tempSlider" type="range" min="0" max="1.5" step="0.1" value="0.7"
+            class="w-full accent-[var(--primary)]" />
+        </label>
+      </div>
+      <p id="connMessage" class="text-xs text-[var(--muted-foreground)]"></p>
+    </section>
+
+    <!-- Tab Bar -->
+    <nav class="flex items-center gap-1 overflow-x-auto whitespace-nowrap border-b border-[var(--border)]">
+      <button data-tab="chat" class="tab-btn text-xs font-medium px-4 py-2 border-b-2 border-[var(--primary)] text-[var(--foreground)] cursor-pointer">
+        채팅 (SSE 스트리밍)
+      </button>
+      <button data-tab="api" class="tab-btn text-xs font-medium px-4 py-2 border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
+        API 테스트 · SDK 코드
+      </button>
+      <button data-tab="deploy" class="tab-btn text-xs font-medium px-4 py-2 border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
+        서버 배포 (Docker · GPU)
+      </button>
+    </nav>
+
+    <!-- TAB 1: CHAT -->
+    <main id="tab-chat" class="space-y-3">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl flex flex-col" style="min-height: 360px;">
+        <div id="chatMessages" class="flex-1 p-4 space-y-3 overflow-y-auto" style="max-height: 460px;"></div>
+
+        <!-- Quick Prompts -->
+        <div class="px-4 py-2 border-t border-[var(--border)] flex flex-wrap gap-1.5">
+          <button type="button" data-prompt="GPU 서버에 Docker로 Ollama + 게이트웨이 배포하는 방법 알려줘"
+            class="quick-prompt text-xs px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
+            Ollama 배포 방법
+          </button>
+          <button type="button" data-prompt="vLLM과 Ollama는 언제 각각 쓰는 게 좋아?"
+            class="quick-prompt text-xs px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
+            vLLM vs Ollama
+          </button>
+          <button type="button" data-prompt="Python OpenAI SDK로 이 게이트웨이 호출하는 예시 코드 보여줘"
+            class="quick-prompt text-xs px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">
+            OpenAI SDK 예시
+          </button>
+        </div>
+
+        <!-- Composer -->
+        <form id="chatForm" class="p-3 border-t border-[var(--border)] flex items-end gap-2">
+          <textarea id="chatInput" rows="1" placeholder="메시지를 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)"
+            class="flex-1 text-sm px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)] resize-none"></textarea>
+          <button id="sendBtn" type="submit"
+            class="text-xs font-medium px-4 py-2.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer disabled:opacity-50">
+            전송
+          </button>
+        </form>
+      </div>
+
+      <!-- Inference Telemetry Bar -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg px-3 py-2">
+          <div class="text-[var(--muted-foreground)]">응답 모드</div>
+          <div id="statMode" class="font-mono font-medium text-[var(--foreground)] mt-0.5">Preview SSE</div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg px-3 py-2">
+          <div class="text-[var(--muted-foreground)]">선택 모델</div>
+          <div id="statModel" class="font-mono font-medium text-[var(--foreground)] mt-0.5 truncate">default</div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg px-3 py-2">
+          <div class="text-[var(--muted-foreground)]">최근 지연 시간</div>
+          <div id="statLatency" class="font-mono tabular-nums font-medium text-[var(--foreground)] mt-0.5">—</div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-lg px-3 py-2">
+          <div class="text-[var(--muted-foreground)]">스트리밍 청크</div>
+          <div id="statChunks" class="font-mono tabular-nums font-medium text-[var(--foreground)] mt-0.5">0</div>
+        </div>
+      </div>
+    </main>
+
+    <!-- TAB 2: API INSPECTOR -->
+    <section id="tab-api" class="hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2 min-w-0">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold text-[var(--foreground)]">최근 요청 JSON (`POST /v1/chat/completions`)</h3>
+            <button data-copy="reqJsonBlock" class="copy-btn text-xs px-2 py-0.5 rounded border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">복사</button>
+          </div>
+          <pre id="reqJsonBlock" class="text-xs font-mono bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 overflow-x-auto text-[var(--code-foreground)]"></pre>
+        </div>
+
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-2 min-w-0">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold text-[var(--foreground)]">최근 응답 / SSE 청크 로그</h3>
+            <button data-copy="resLogBlock" class="copy-btn text-xs px-2 py-0.5 rounded border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">복사</button>
+          </div>
+          <pre id="resLogBlock" class="text-xs font-mono bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 overflow-x-auto text-[var(--code-foreground)]" style="max-height: 220px;">대화를 전송하면 실제 OpenAI 호환 SSE 청크 로그가 여기에 표시됩니다.</pre>
+        </div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-xs font-semibold text-[var(--foreground)]">클라이언트 연동 코드 (현재 설정 자동 반영)</h3>
+          <div class="flex gap-1">
+            <button data-sdk="curl" class="sdk-btn text-xs px-2.5 py-1 rounded-md border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">cURL</button>
+            <button data-sdk="python" class="sdk-btn text-xs px-2.5 py-1 rounded-md border border-[var(--border)] text-[var(--muted-foreground)] cursor-pointer">Python</button>
+            <button data-sdk="js" class="sdk-btn text-xs px-2.5 py-1 rounded-md border border-[var(--border)] text-[var(--muted-foreground)] cursor-pointer">JavaScript</button>
+          </div>
+        </div>
+        <div class="relative">
+          <button data-copy="sdkCodeBlock" class="copy-btn absolute top-2 right-2 text-xs px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">복사</button>
+          <pre id="sdkCodeBlock" class="text-xs font-mono bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 pr-14 overflow-x-auto text-[var(--code-foreground)]"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: DEPLOYMENT -->
+    <section id="tab-deploy" class="hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold text-[var(--foreground)]">Docker Compose 프로필 선택</h3>
+          <div class="flex flex-wrap gap-1.5">
+            <button data-deploy="ollama" class="deploy-btn text-xs px-2.5 py-1 rounded-md border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Ollama</button>
+            <button data-deploy="vllm" class="deploy-btn text-xs px-2.5 py-1 rounded-md border border-[var(--border)] text-[var(--muted-foreground)] cursor-pointer">vLLM (GPU)</button>
+            <button data-deploy="proxy" class="deploy-btn text-xs px-2.5 py-1 rounded-md border border-[var(--border)] text-[var(--muted-foreground)] cursor-pointer">원격 API 프록시</button>
+            <button data-deploy="demo" class="deploy-btn text-xs px-2.5 py-1 rounded-md border border-[var(--border)] text-[var(--muted-foreground)] cursor-pointer">무GPU 데모</button>
+          </div>
+        </div>
+        <p id="deployDesc" class="text-xs text-[var(--muted-foreground)]"></p>
+        <div class="relative">
+          <button data-copy="deployCmdBlock" class="copy-btn absolute top-2 right-2 text-xs px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">복사</button>
+          <pre id="deployCmdBlock" class="text-xs font-mono bg-[var(--background)] border border-[var(--border)] rounded-lg p-3 pr-14 overflow-x-auto text-[var(--code-foreground)]"></pre>
+        </div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 overflow-x-auto">
+        <h3 class="text-xs font-semibold text-[var(--foreground)] mb-2">게이트웨이 엔드포인트 요약</h3>
+        <table class="w-full text-xs border-collapse">
+          <thead>
+            <tr class="border-b border-[var(--border)] text-left text-[var(--muted-foreground)]">
+              <th class="py-2 pr-3 font-medium">Method</th>
+              <th class="py-2 pr-3 font-medium">Path</th>
+              <th class="py-2 font-medium">설명</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[var(--border)] text-[var(--foreground)]">
+            <tr><td class="py-2 pr-3 font-mono">GET</td><td class="py-2 pr-3 font-mono">/</td><td class="py-2 text-[var(--muted-foreground)]">웹 AI 콘솔 UI</td></tr>
+            <tr><td class="py-2 pr-3 font-mono">GET</td><td class="py-2 pr-3 font-mono">/health</td><td class="py-2 text-[var(--muted-foreground)]">Liveness 헬스 체크</td></tr>
+            <tr><td class="py-2 pr-3 font-mono">GET</td><td class="py-2 pr-3 font-mono">/ready</td><td class="py-2 text-[var(--muted-foreground)]">업스트림 LLM 서버 연결 확인</td></tr>
+            <tr><td class="py-2 pr-3 font-mono">GET</td><td class="py-2 pr-3 font-mono">/v1/models</td><td class="py-2 text-[var(--muted-foreground)]">모델 별칭 + 업스트림 모델 목록</td></tr>
+            <tr><td class="py-2 pr-3 font-mono">POST</td><td class="py-2 pr-3 font-mono">/v1/chat/completions</td><td class="py-2 text-[var(--muted-foreground)]">OpenAI 호환 대화 추론 (SSE 스트리밍 지원)</td></tr>
+            <tr><td class="py-2 pr-3 font-mono">GET</td><td class="py-2 pr-3 font-mono">/v1/usage</td><td class="py-2 text-[var(--muted-foreground)]">요청 수·토큰 추정치·업타임 지표</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const state = {
+      messages: [
+        {
+          role: "assistant",
+          content: "안녕하세요! Cloud AI Gateway 웹 콘솔입니다.\n\n지금은 프리뷰 모드로 바로 체험할 수 있고, 상단 [서버 설정]에 배포한 게이트웨이 주소(예: https://your-ai-server.com)를 입력하면 실제 Ollama / vLLM / 원격 OpenAI 호환 서버와 SSE 스트리밍으로 연결됩니다."
+        }
+      ],
+      isStreaming: false,
+      sdkLang: "curl",
+      deployProfile: "ollama",
+      lastRequest: null,
+      lastLog: ""
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    // Pre-fill base URL automatically when served from the gateway itself
+    if (window.location.protocol.startsWith("http") && !window.location.hostname.includes("googleusercontent")) {
+      $("baseUrlInput").value = window.location.origin;
+      $("previewToggle").checked = false;
+    } else {
+      $("baseUrlInput").value = "https://your-ai-server.example.com";
+    }
+
+    function updateConnBadge(mode, text) {
+      const dot = $("connDot");
+      $("connText").textContent = text;
+      if (mode === "ok") {
+        dot.className = "w-2 h-2 rounded-full bg-[var(--success)]";
+        $("statMode").textContent = "Remote SSE";
+      } else if (mode === "err") {
+        dot.className = "w-2 h-2 rounded-full bg-[var(--error)]";
+        $("statMode").textContent = "Error";
+      } else {
+        dot.className = "w-2 h-2 rounded-full bg-[var(--warning)]";
+        $("statMode").textContent = "Preview SSE";
+      }
+    }
+
+    function getBaseUrl() {
+      return ($("baseUrlInput").value.trim() || "https://your-ai-server.example.com").replace(/\/+$/, "");
+    }
+
+    function getApiKey() {
+      return $("apiKeyInput").value.trim();
+    }
+
+    function getModel() {
+      return $("modelSelect").value || "default";
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function renderMessages(streamingIndex = -1) {
+      const box = $("chatMessages");
+      box.innerHTML = "";
+      state.messages.forEach((m, idx) => {
+        const isUser = m.role === "user";
+        const row = document.createElement("div");
+        row.className = `flex ${isUser ? "justify-end" : "justify-start"}`;
+        const bubble = document.createElement("div");
+        bubble.className = isUser
+          ? "max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-br-sm px-3.5 py-2.5 text-sm bg-[var(--primary)] text-[var(--primary-foreground)] msg-pre"
+          : "max-w-[88%] sm:max-w-[80%] rounded-2xl rounded-bl-sm px-3.5 py-2.5 text-sm bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] msg-pre";
+        bubble.innerHTML = escapeHtml(m.content);
+        if (idx === streamingIndex) bubble.classList.add("cursor-blink");
+        row.appendChild(bubble);
+        box.appendChild(row);
+      });
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function buildPayload(messages) {
+      const sys = $("systemPromptInput").value.trim();
+      const apiMessages = [];
+      if (sys) apiMessages.push({ role: "system", content: sys });
+      messages.forEach((m) => apiMessages.push({ role: m.role, content: m.content }));
+      return {
+        model: getModel(),
+        temperature: parseFloat($("tempSlider").value),
+        stream: true,
+        messages: apiMessages
+      };
+    }
+
+    function updateApiInspector() {
+      const payload = state.lastRequest || buildPayload([{ role: "user", content: "안녕하세요! 서버 상태 알려줘" }]);
+      $("reqJsonBlock").textContent = JSON.stringify(payload, null, 2);
+      $("statModel").textContent = getModel();
+      updateSdkSnippet();
+    }
+
+    function updateSdkSnippet() {
+      const base = getBaseUrl();
+      const model = getModel();
+      const key = getApiKey() || "YOUR_GATEWAY_KEY";
+      const temp = parseFloat($("tempSlider").value);
+      let code = "";
+      if (state.sdkLang === "curl") {
+        code = `curl -N "${base}/v1/chat/completions" \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer ${key}" \\
+  -d '{
+    "model": "${model}",
+    "temperature": ${temp},
+    "stream": true,
+    "messages": [{"role": "user", "content": "안녕하세요!"}]
+  }'`;
+      } else if (state.sdkLang === "python") {
+        code = `from openai import OpenAI
+
+client = OpenAI(
+    base_url="${base}/v1",
+    api_key="${key}",
+)
+
+stream = client.chat.completions.create(
+    model="${model}",
+    temperature=${temp},
+    stream=True,
+    messages=[{"role": "user", "content": "안녕하세요!"}],
+)
+for chunk in stream:
+    print(chunk.choices[0].delta.content or "", end="", flush=True)`;
+      } else {
+        code = `const res = await fetch("${base}/v1/chat/completions", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer ${key}"
+  },
+  body: JSON.stringify({
+    model: "${model}",
+    temperature: ${temp},
+    stream: true,
+    messages: [{ role: "user", content: "안녕하세요!" }]
+  })
+});
+const reader = res.body.getReader();
+const decoder = new TextDecoder();
+while (true) {
+  const { done, value } = await reader.read();
+  if (done) break;
+  console.log(decoder.decode(value));
+}`;
+      }
+      $("sdkCodeBlock").textContent = code;
+    }
+
+    const deploySpecs = {
+      ollama: {
+        desc: "가장 간편한 오픈소스 LLM 서버 구성입니다. CPU·GPU 모두 동작하며 Docker 볼륨에 모델을 캐시합니다.",
+        cmd: `cd cloud-ai-gateway
+cp .env.example .env
+docker compose --profile ollama up -d --build
+docker exec -it ollama ollama pull qwen2.5:7b-instruct
+
+# 상태 확인
+curl http://localhost:8080/ready`
+      },
+      vllm: {
+        desc: "NVIDIA GPU 환경에서 높은 동시 처리량(Continuous Batching)이 필요할 때 권장되는 구성입니다.",
+        cmd: `cd cloud-ai-gateway
+cp .env.example .env
+# .env 수정: UPSTREAM_BASE_URL=http://vllm:8000/v1
+# (필요 시 VLLM_MODEL=Qwen/Qwen2.5-7B-Instruct, HF_TOKEN=hf_...)
+docker compose --profile vllm up -d --build
+
+# 모델 목록 확인
+curl http://localhost:8080/v1/models`
+      },
+      proxy: {
+        desc: "외부 API(OpenAI, OpenRouter, 사내 추론 서버) 앞단에 인증·Rate Limit·모델 별칭 게이트웨이만 띄웁니다.",
+        cmd: `cd cloud-ai-gateway
+cp .env.example .env
+# .env 수정:
+#   UPSTREAM_BASE_URL=https://api.openai.com/v1
+#   UPSTREAM_API_KEY=sk-...
+#   GATEWAY_API_KEY=my-secret-gateway-key
+docker compose up -d --build`
+      },
+      demo: {
+        desc: "GPU나 업스트림 LLM 없이도 SSE 스트리밍, 인증, Rate Limit, 웹 콘솔을 즉시 테스트할 수 있습니다.",
+        cmd: `cd cloud-ai-gateway
+docker compose --profile demo up --build
+
+# 별도 테스트 실행
+python3 test_gateway.py`
+      }
+    };
+
+    function renderDeploy() {
+      const spec = deploySpecs[state.deployProfile];
+      $("deployDesc").textContent = spec.desc;
+      $("deployCmdBlock").textContent = spec.cmd;
+      document.querySelectorAll(".deploy-btn").forEach((btn) => {
+        const active = btn.dataset.deploy === state.deployProfile;
+        btn.className = active
+          ? "deploy-btn text-xs px-2.5 py-1 rounded-md border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer"
+          : "deploy-btn text-xs px-2.5 py-1 rounded-md border border-[var(--border)] text-[var(--muted-foreground)] cursor-pointer";
+      });
+    }
+
+    function generatePreviewAnswer(query, model) {
+      const q = query.toLowerCase();
+      if (q.includes("vllm") && q.includes("ollama")) {
+        return `**vLLM vs Ollama 선택 기준**\n\n• Ollama: 빠른 설치, GGUF 양자화 지원, 단일 사용자·개발/사내 소규모 서버에 적합합니다.\n• vLLM: NVIDIA GPU에서 PagedAttention과 Continuous Batching으로 다수 동시 요청을 고처리량으로 서빙할 때 유리합니다.\n\n이 게이트웨이는 \`.env\`의 \`UPSTREAM_BASE_URL\` 한 줄만 바꾸면 두 백엔드를 그대로 교체할 수 있습니다.`;
+      }
+      if (q.includes("docker") || q.includes("배포") || q.includes("ollama") || q.includes("서버")) {
+        return `**Docker로 Ollama + 게이트웨이 배포하기**\n\n1. \`cp .env.example .env\`\n2. \`docker compose --profile ollama up -d --build\`\n3. \`docker exec -it ollama ollama pull qwen2.5:7b-instruct\`\n4. \`GET /ready\`로 업스트림 연결을 확인한 뒤, 상단 [서버 설정]에 서버 주소를 입력하고 [프리뷰 모드]를 끄면 바로 연결됩니다.`;
+      }
+      if (q.includes("sdk") || q.includes("python") || q.includes("api") || q.includes("호출")) {
+        return `**Python OpenAI SDK 호출 예시**\n\n\`\`\`python\nfrom openai import OpenAI\n\nclient = OpenAI(\n    base_url="${getBaseUrl()}/v1",\n    api_key="${getApiKey() || "YOUR_GATEWAY_KEY"}",\n)\nresp = client.chat.completions.create(\n    model="${model}",\n    messages=[{"role": "user", "content": "안녕!"}]\n)\nprint(resp.choices[0].message.content)\n\`\`\`\n상단 **[API 테스트 · SDK 코드]** 탭에서 cURL / Python / JS 코드를 바로 복사할 수 있습니다.`;
+      }
+      return `[프리뷰 스트리밍 · ${model}] "${query}" 요청을 수신했습니다.\n\n실제 AI 모델 응답을 받으려면 배포한 Cloud AI Gateway URL을 상단 [서버 설정]에 입력하고 **프리뷰 모드**를 해제해 주세요. 동일한 OpenAI SSE 포맷(\`data: {...}\` → \`data: [DONE]\`)으로 즉시 전환됩니다.`;
+    }
+
+    async function streamPreview(text, assistantIdx) {
+      const chunks = [];
+      const step = 4;
+      const t0 = performance.now();
+      let count = 0;
+      const logLines = [];
+      for (let i = 0; i < text.length; i += step) {
+        const piece = text.slice(i, i + step);
+        state.messages[assistantIdx].content += piece;
+        count += 1;
+        if (logLines.length < 18) {
+          logLines.push(`data: ${JSON.stringify({ id: "chatcmpl-preview", object: "chat.completion.chunk", model: getModel(), choices: [{ index: 0, delta: { content: piece }, finish_reason: null }] })}`);
+        }
+        renderMessages(assistantIdx);
+        $("statChunks").textContent = String(count);
+        await new Promise((r) => setTimeout(r, 18));
+      }
+      logLines.push("data: [DONE]");
+      $("statLatency").textContent = `${Math.round(performance.now() - t0)} ms`;
+      $("resLogBlock").textContent = logLines.join("\n") + (count > 18 ? `\n... (총 ${count}개 청크 수신)` : "");
+    }
+
+    async function streamRemote(payload, assistantIdx) {
+      const base = getBaseUrl();
+      const headers = { "Content-Type": "application/json" };
+      const key = getApiKey();
+      if (key) headers["Authorization"] = `Bearer ${key}`;
+
+      const t0 = performance.now();
+      const res = await fetch(`${base}/v1/chat/completions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(`HTTP ${res.status}: ${errText.slice(0, 200)}`);
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let chunkCount = 0;
+      const logLines = [];
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+          const dataStr = line.slice(5).trim();
+          if (logLines.length < 24) logLines.push(line);
+          if (dataStr === "[DONE]") continue;
+          try {
+            const parsed = JSON.parse(dataStr);
+            const delta = parsed?.choices?.[0]?.delta?.content || "";
+            if (delta) {
+              state.messages[assistantIdx].content += delta;
+              chunkCount += 1;
+              $("statChunks").textContent = String(chunkCount);
+              renderMessages(assistantIdx);
+            }
+          } catch (_) {
+            // ignore partial/non-JSON comment lines
+          }
+        }
+      }
+      $("statLatency").textContent = `${Math.round(performance.now() - t0)} ms`;
+      $("resLogBlock").textContent = logLines.join("\n") || "(SSE 응답 완료)";
+      updateConnBadge("ok", "원격 서버 연결됨");
+    }
+
+    async function sendMessage(text) {
+      const trimmed = text.trim();
+      if (!trimmed || state.isStreaming) return;
+      state.isStreaming = true;
+      $("sendBtn").disabled = true;
+
+      state.messages.push({ role: "user", content: trimmed });
+      const payload = buildPayload(state.messages);
+      state.lastRequest = payload;
+      updateApiInspector();
+
+      state.messages.push({ role: "assistant", content: "" });
+      const assistantIdx = state.messages.length - 1;
+      renderMessages(assistantIdx);
+
+      try {
+        if ($("previewToggle").checked) {
+          updateConnBadge("preview", "프리뷰 모드");
+          await streamPreview(generatePreviewAnswer(trimmed, getModel()), assistantIdx);
+        } else {
+          await streamRemote(payload, assistantIdx);
+        }
+      } catch (err) {
+        state.messages[assistantIdx].content = `연결 오류가 발생했습니다: ${err.message}\n\n[서버 설정]의 URL과 CORS·API 키를 확인하거나 프리뷰 모드를 켜서 테스트할 수 있습니다.`;
+        updateConnBadge("err", "연결 실패");
+        $("resLogBlock").textContent = String(err);
+      } finally {
+        state.isStreaming = false;
+        $("sendBtn").disabled = false;
+        renderMessages(-1);
+      }
+    }
+
+    async function testConnection() {
+      const base = getBaseUrl();
+      const headers = {};
+      const key = getApiKey();
+      if (key) headers["Authorization"] = `Bearer ${key}`;
+      $("connMessage").textContent = "연결 확인 중...";
+      try {
+        const res = await fetch(`${base}/v1/models`, { headers });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const models = Array.isArray(data?.data) ? data.data : [];
+        if (models.length > 0) {
+          const sel = $("modelSelect");
+          sel.innerHTML = "";
+          models.forEach((m) => {
+            const opt = document.createElement("option");
+            opt.value = m.id;
+            opt.textContent = m.target_model ? `${m.id} (${m.target_model})` : m.id;
+            sel.appendChild(opt);
+          });
+        }
+        $("previewToggle").checked = false;
+        updateConnBadge("ok", "원격 서버 연결됨");
+        $("connMessage").textContent = `연결 성공! 모델 ${models.length}개를 불러왔습니다.`;
+        updateApiInspector();
+      } catch (err) {
+        updateConnBadge("err", "연결 실패");
+        $("connMessage").textContent = `연결 실패: ${err.message} (브라우저 샌드박스에서는 외부 URL CORS나 네트워크 제한이 있을 수 있습니다.)`;
+      }
+    }
+
+    // Event bindings
+    $("toggleSettingsBtn").addEventListener("click", () => {
+      $("settingsPanel").classList.toggle("hidden");
+    });
+    $("clearChatBtn").addEventListener("click", () => {
+      if (state.isStreaming) return;
+      state.messages = [{ role: "assistant", content: "대화를 초기화했습니다. 새 질문을 입력해 주세요." }];
+      $("statChunks").textContent = "0";
+      $("statLatency").textContent = "—";
+      renderMessages(-1);
+    });
+    $("previewToggle").addEventListener("change", () => {
+      updateConnBadge($("previewToggle").checked ? "preview" : "ok", $("previewToggle").checked ? "프리뷰 모드" : "원격 대기");
+    });
+    $("testConnBtn").addEventListener("click", testConnection);
+    $("tempSlider").addEventListener("input", (e) => {
+      $("tempValue").textContent = e.target.value;
+      updateApiInspector();
+    });
+    $("baseUrlInput").addEventListener("input", updateApiInspector);
+    $("apiKeyInput").addEventListener("input", updateApiInspector);
+    $("modelSelect").addEventListener("change", updateApiInspector);
+
+    $("chatForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = $("chatInput").value;
+      $("chatInput").value = "";
+      sendMessage(val);
+    });
+    $("chatInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        $("chatForm").dispatchEvent(new Event("submit"));
+      }
+    });
+    document.querySelectorAll(".quick-prompt").forEach((btn) => {
+      btn.addEventListener("click", () => sendMessage(btn.dataset.prompt));
+    });
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.tab;
+        ["chat", "api", "deploy"].forEach((t) => {
+          $(`tab-${t}`).classList.toggle("hidden", t !== target);
+        });
+        document.querySelectorAll(".tab-btn").forEach((b) => {
+          const active = b.dataset.tab === target;
+          b.className = active
+            ? "tab-btn text-xs font-medium px-4 py-2 border-b-2 border-[var(--primary)] text-[var(--foreground)] cursor-pointer"
+            : "tab-btn text-xs font-medium px-4 py-2 border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer";
+        });
+      });
+    });
+
+    document.querySelectorAll(".sdk-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.sdkLang = btn.dataset.sdk;
+        document.querySelectorAll(".sdk-btn").forEach((b) => {
+          const active = b.dataset.sdk === state.sdkLang;
+          b.className = active
+            ? "sdk-btn text-xs px-2.5 py-1 rounded-md border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer"
+            : "sdk-btn text-xs px-2.5 py-1 rounded-md border border-[var(--border)] text-[var(--muted-foreground)] cursor-pointer";
+        });
+        updateSdkSnippet();
+      });
+    });
+
+    document.querySelectorAll(".deploy-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.deployProfile = btn.dataset.deploy;
+        renderDeploy();
+      });
+    });
+
+    document.querySelectorAll(".copy-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const el = $(btn.dataset.copy);
+        if (!el) return;
+        try {
+          await navigator.clipboard.writeText(el.textContent);
+          const orig = btn.textContent;
+          btn.textContent = "복사됨";
+          setTimeout(() => (btn.textContent = orig), 1200);
+        } catch (_) {
+          btn.textContent = "수동 복사";
+        }
+      });
+    });
+
+    // Init
+    if (!$("previewToggle").checked) {
+      updateConnBadge("ok", "원격 대기");
+    }
+    renderMessages(-1);
+    updateApiInspector();
+    renderDeploy();
+  </script>
+</body>
+</html>

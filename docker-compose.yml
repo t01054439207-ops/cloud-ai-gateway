@@ -1,0 +1,94 @@
+services:
+  # OpenAI-compatible API Gateway + Web AI Console (default)
+  gateway:
+    build: .
+    container_name: cloud-ai-gateway
+    ports:
+      - "${PORT:-8080}:8080"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - UPSTREAM_BASE_URL=${UPSTREAM_BASE_URL:-http://ollama:11434/v1}
+      - DEFAULT_MODEL=${DEFAULT_MODEL:-qwen2.5:7b-instruct}
+      - GATEWAY_API_KEY=${GATEWAY_API_KEY:-}
+      - MOCK_MODE=${MOCK_MODE:-false}
+    restart: unless-stopped
+    networks:
+      - ai-net
+
+  # Zero-GPU instant demo mode: docker compose --profile demo up --build
+  gateway-demo:
+    profiles: ["demo"]
+    build: .
+    container_name: cloud-ai-gateway-demo
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      - MOCK_MODE=true
+      - DEFAULT_MODEL=qwen2.5:7b-instruct
+      - GATEWAY_API_KEY=${GATEWAY_API_KEY:-}
+    restart: unless-stopped
+    networks:
+      - ai-net
+
+  # Open-source LLM backend (Ollama): docker compose --profile ollama up -d
+  # Then pull a model: docker exec -it ollama ollama pull qwen2.5:7b-instruct
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    container_name: ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: unless-stopped
+    networks:
+      - ai-net
+    # Uncomment for NVIDIA GPU passthrough:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  # High-throughput GPU LLM backend (vLLM): docker compose --profile vllm up -d
+  # Set UPSTREAM_BASE_URL=http://vllm:8000/v1 in .env
+  vllm:
+    profiles: ["vllm"]
+    image: vllm/vllm-openai:latest
+    container_name: vllm
+    ports:
+      - "8000:8000"
+    volumes:
+      - hf-cache:/root/.cache/huggingface
+    command:
+      - "--model"
+      - "${VLLM_MODEL:-Qwen/Qwen2.5-7B-Instruct}"
+      - "--served-model-name"
+      - "${DEFAULT_MODEL:-qwen2.5:7b-instruct}"
+      - "--max-model-len"
+      - "8192"
+    environment:
+      - HUGGING_FACE_HUB_TOKEN=${HF_TOKEN:-}
+    ipc: host
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks:
+      - ai-net
+
+volumes:
+  ollama-data:
+  hf-cache:
+
+networks:
+  ai-net:
+    driver: bridge
