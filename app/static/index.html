@@ -6,7 +6,35 @@
   <title>Cloud AI Gateway — 웹 AI 콘솔</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
-    body { margin: 0; }
+    :root {
+      --background: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --success: #16a34a;
+      --warning: #d97706;
+      --error: #dc2626;
+      --code-foreground: #0f172a;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b1120;
+        --card: #111827;
+        --border: #1f2937;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --success: #22c55e;
+        --warning: #f59e0b;
+        --error: #ef4444;
+        --code-foreground: #e2e8f0;
+      }
+    }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     .msg-pre { white-space: pre-wrap; word-break: break-word; }
     .cursor-blink::after {
       content: "▍";
@@ -31,7 +59,7 @@
             <span id="connText">프리뷰 모드</span>
           </span>
         </div>
-        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">OpenAI 호환 `/v1/chat/completions` 스트리밍 웹 콘솔 · Ollama / vLLM / 원격 서버 지원</p>
+        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">OpenAI 호환 <code class="font-mono">/v1/chat/completions</code> 스트리밍 웹 콘솔 · Ollama / vLLM / 원격 서버 지원</p>
       </div>
       <div class="flex items-center gap-2">
         <button id="toggleSettingsBtn" type="button" class="text-xs px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:opacity-90 transition cursor-pointer">
@@ -62,17 +90,17 @@
             class="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]" />
         </label>
         <label class="block space-y-1">
-          <span class="text-xs text-[var(--muted-foreground)]">Bearer API Key (선택)</span>
-          <input id="apiKeyInput" type="password" placeholder="비워두면 인증 없이 호출"
+          <span class="text-xs text-[var(--muted-foreground)]">Bearer API Key (Render의 GATEWAY_API_KEY)</span>
+          <input id="apiKeyInput" type="password" placeholder="GATEWAY_API_KEY 값 붙여넣기"
             class="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]" />
         </label>
         <label class="block space-y-1">
           <span class="text-xs text-[var(--muted-foreground)]">모델</span>
           <select id="modelSelect"
             class="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]">
-            <option value="default">default (qwen2.5:7b-instruct)</option>
-            <option value="fast">fast (qwen2.5:3b-instruct)</option>
-            <option value="smart">smart (qwen2.5:14b-instruct)</option>
+            <option value="default">default (openrouter/free)</option>
+            <option value="fast">fast</option>
+            <option value="smart">smart</option>
           </select>
         </label>
         <div class="flex items-end gap-2">
