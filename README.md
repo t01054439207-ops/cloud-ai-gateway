@@ -8,7 +8,7 @@
 
 1. 위 버튼(또는 Render 대시보드 → **New + → Blueprint**)으로 이 저장소를 선택합니다.
 2. 환경변수 `UPSTREAM_API_KEY`에 무료로 발급받은 **OpenRouter API 키**(신용카드 불필요, `openrouter/free` 모델 사용)를 입력합니다.
-   - `GATEWAY_API_KEY`는 [`render.yaml`](render.yaml)이 자동으로 생성합니다.
+   - `GATEWAY_API_KEY`는 기본 비활성화(`""`)되어 키 없이 바로 호출할 수 있으며, 보안을 켜고 싶다면 Render **Environment**에서 값을 추가하면 됩니다.
    - 다른 무료 API(예: Groq)를 쓰려면 [`.env.free.example`](.env.free.example)을 참고하세요.
 3. 배포가 끝나면 발급된 `https://<서비스명>.onrender.com` 주소로 접속해 웹 AI 콘솔을 바로 사용할 수 있습니다.
 

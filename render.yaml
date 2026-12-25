@@ -1,7 +1,7 @@
 # Render Blueprint — 무료 Docker 웹 서비스 배포 설정
 # 1) 이 폴더를 GitHub 저장소에 푸시
 # 2) Render 대시보드 → New + → Blueprint → 저장소 선택
-# 3) UPSTREAM_API_KEY(OpenRouter 무료 키)와 GATEWAY_API_KEY 입력 후 Apply
+# 3) UPSTREAM_API_KEY(OpenRouter 무료 키) 입력 후 Apply
 services:
   - type: web
     name: cloud-ai-gateway
@@ -19,7 +19,7 @@ services:
       - key: MODEL_ALIASES
         value: '{"default":"openrouter/free","fast":"openrouter/free","smart":"openrouter/free"}'
       - key: GATEWAY_API_KEY
-        generateValue: true
+        value: ""
       - key: MOCK_MODE
         value: "false"
       - key: MAX_REQUESTS_PER_MIN

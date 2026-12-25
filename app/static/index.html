@@ -90,8 +90,8 @@
             class="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]" />
         </label>
         <label class="block space-y-1">
-          <span class="text-xs text-[var(--muted-foreground)]">Bearer API Key (Render의 GATEWAY_API_KEY)</span>
-          <input id="apiKeyInput" type="password" placeholder="GATEWAY_API_KEY 값 붙여넣기"
+          <span class="text-xs text-[var(--muted-foreground)]">Bearer API Key (선택)</span>
+          <input id="apiKeyInput" type="password" placeholder="비워두면 인증 없이 바로 호출"
             class="w-full text-xs px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] focus:outline-none focus:border-[var(--primary)]" />
         </label>
         <label class="block space-y-1">
@@ -372,13 +372,13 @@
     function updateSdkSnippet() {
       const base = getBaseUrl();
       const model = getModel();
-      const key = getApiKey() || "YOUR_GATEWAY_KEY";
+      const key = getApiKey();
       const temp = parseFloat($("tempSlider").value);
       let code = "";
       if (state.sdkLang === "curl") {
+        const authLine = key ? `\n  -H "Authorization: Bearer ${key}" \\` : "";
         code = `curl -N "${base}/v1/chat/completions" \\
-  -H "Content-Type: application/json" \\
-  -H "Authorization: Bearer ${key}" \\
+  -H "Content-Type: application/json" \\${authLine}
   -d '{
     "model": "${model}",
     "temperature": ${temp},
@@ -390,7 +390,7 @@
 
 client = OpenAI(
     base_url="${base}/v1",
-    api_key="${key}",
+    api_key="${key || "unused"}",
 )
 
 stream = client.chat.completions.create(
@@ -402,11 +402,11 @@ stream = client.chat.completions.create(
 for chunk in stream:
     print(chunk.choices[0].delta.content or "", end="", flush=True)`;
       } else {
+        const authHeader = key ? `,\n    "Authorization": "Bearer ${key}"` : "";
         code = `const res = await fetch("${base}/v1/chat/completions", {
   method: "POST",
   headers: {
-    "Content-Type": "application/json",
-    "Authorization": "Bearer ${key}"
+    "Content-Type": "application/json"${authHeader}
   },
   body: JSON.stringify({
     model: "${model}",
